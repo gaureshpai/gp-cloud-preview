@@ -30,4 +30,4 @@ jobs:
           languages: python
           config-file: ./.github/codeql/codeql-config.yml
       - name: Analyze
-        uses: github/codeql-action/analyze@988661ebb5e81487b3fb31b2185d2856c0a10679
+        uses: github/codeql-action/analyze@43823006c2d6e078f030f23b810e689de02a1268
