@@ -300,7 +300,7 @@ def atomic_json(directory: Path, filename: str, value: dict) -> None:
             os.unlink(name)
 
 
-def atomic_text(directory: Path, filename: str, value: str) -> None:
+def atomic_text(directory: Path, filename: str, value: str, *, mode: int = 0o600) -> None:
     """
     Atomically replace a local text file with the specified content.
 
@@ -317,7 +317,7 @@ def atomic_text(directory: Path, filename: str, value: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(value)
-        os.chmod(name, 0o600)
+        os.chmod(name, mode)
         os.replace(name, destination)
     finally:
         if os.path.exists(name):
@@ -325,8 +325,8 @@ def atomic_text(directory: Path, filename: str, value: str) -> None:
 
 
 def atomic_route_text(directory: Path, filename: str, value: str) -> None:
-    """Replace a routing file atomically with owner-only permissions."""
-    atomic_text(directory, filename, value)
+    """Inherit the setgid route directory group so Caddy can read the replacement."""
+    atomic_text(directory, filename, value, mode=0o640)
 
 
 def state_path(deployment_id: str) -> Path:
@@ -1605,13 +1605,8 @@ def activate_route(state: dict) -> None:
             == 0
         )
         if active:
-            subprocess.run(  # noqa: S603, S607
-                ["caddy", "validate", "--config", "/etc/caddy/Caddyfile"],  # noqa: S607
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
+            # Caddy validates the reload with its own EnvironmentFile and keeps
+            # serving the previous configuration on rejection.
             subprocess.run(  # noqa: S603, S607
                 ["systemctl", "reload", "caddy"],  # noqa: S607
                 check=True,

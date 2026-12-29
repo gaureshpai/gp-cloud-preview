@@ -33,10 +33,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes caddy golang-go prometheus shellcheck
           go install github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.4
-          "$HOME/go/bin/xcaddy" build --output "$RUNNER_TEMP/caddy" --with github.com/caddy-dns/cloudflare
+          ./scripts/gp-cloud-build-caddy "$RUNNER_TEMP/caddy"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           command -v caddy
           command -v promtool
           command -v shellcheck
       - name: Run repository checks
         run: ./scripts/check
+      - name: Test installed preview lifecycle on disposable runner
+        run: |
+          sudo install -m 0755 "$RUNNER_TEMP/caddy" /usr/local/bin/caddy
+          sudo bash tests/installed-preview.sh
+      - name: Show service diagnostics
+        if: failure()
+        run: sudo journalctl -u gp-cloud -u caddy --no-pager -n 60
