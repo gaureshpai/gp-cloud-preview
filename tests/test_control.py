@@ -103,7 +103,13 @@ class ControlContractTests(unittest.TestCase):
                 patch.object(control, "DATA", root / "data"),
                 patch.object(control, "DEPLOYMENTS", root / "deployments"),
             ):
-                control.atomic_route_text(route.parent, route.name, "route\n")
+                with patch.object(control.grp, "getgrnam") as group:
+                    group.return_value.gr_gid = os.getgid()
+                    control.atomic_route_text(route.parent, route.name, "route\n")
+                    group.return_value.gr_gid = os.getgid() + 1
+                    with self.assertRaises(PermissionError):
+                        control.atomic_route_text(route.parent, route.name, "changed\n")
+                    self.assertEqual(route.read_text(), "route\n")
             control.atomic_text(root, "private", "secret")
             self.assertEqual((root / "private").stat().st_mode & 0o777, 0o600)
             self.assertEqual(route.stat().st_mode & 0o777, 0o640)

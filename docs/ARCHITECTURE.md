@@ -14,7 +14,7 @@ GitHub webhook     operator browser       GitHub Action
                     /               \
        candidate build/runtime     TTL/close/stop cleanup
                     |
-       stable preview route -> loopback container port
+       stable preview route -> private container IP and port
 ```
 
 The default installation omits the edge and monitoring. The control API always
@@ -46,7 +46,9 @@ same idempotent cleanup path.
 2. Leave the current container and route unchanged while cloning, building,
    starting, and health-checking the candidate.
 3. Write the candidate promotion phase and atomically replace the stable route.
-4. Validate/reload Caddy when active; restore the prior route on failure.
+4. The route inherits the `caddy` group from the setgid directory and has
+   mode `0640`. An active managed Caddy service validates the reload with
+   its own environment. On rejection the worker restores the prior file.
 5. Commit the preview pointer, mark the candidate current, and mark the former
    current deployment `SUPERSEDED` with replacement/timestamp fields.
 6. Clean only the superseded runtime while retaining the new stable route.

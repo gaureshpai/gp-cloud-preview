@@ -1,11 +1,14 @@
 # GP Cloud Preview
 
-GP Cloud Preview is a small, self-hosted pull-request preview control plane.
-It checks out an exact Git commit, builds and health-checks a deployment
-candidate, and publishes the healthy candidate through Caddy. The default
-installation is local-only: the API listens on `127.0.0.1:8787`, GP Cloud does
-not configure or enable Caddy, and the optional monitoring service is not
-enabled.
+GP Cloud Preview runs a GitHub commit in Docker on your Linux server.
+Each pull request gets one stable address. When a new build fails, visitors
+keep seeing the last healthy version.
+
+**Start with the [local quickstart](docs/LOCAL-QUICKSTART.md).** The default
+installation gives you a dashboard and API at `http://127.0.0.1:8787/ui` and
+`http://127.0.0.1:8787/v1/deployments`. You can build and stop apps locally.
+The preview link only works once you [enable HTTPS](docs/HOSTING.md).
+Monitoring is optional.
 
 Documentation: [hosting](docs/HOSTING.md) ·
 [local quickstart](docs/LOCAL-QUICKSTART.md) ·
@@ -46,7 +49,8 @@ State is atomic JSON under `/opt/gp-cloud/data/deployments` and
 
 ## GitHub command contract
 
-Only a standalone, lowercase `/deploy` comment is accepted. Spaces or tabs
+After configuring the [GitHub webhook](docs/HOSTING.md#github-setup), comment
+on a pull request to request a build. Only a standalone, lowercase `/deploy` comment is accepted. Spaces or tabs
 around the command are allowed. Arguments, multiline commands, prose,
 case variants, quotes, inline code, fenced code, and strings such as
 `/deployment` never deploy. An otherwise standalone `/deploy` with arguments
@@ -85,7 +89,11 @@ No permissive CORS headers are returned.
 ## Install
 
 The supported host is Debian 12 or Ubuntu 24.04 with Python 3.11 or newer,
-Docker Engine and its Buildx plugin, Git, curl, Caddy, and systemd.
+Docker Engine and its Buildx plugin, Git, curl, systemd and the Caddy package
+(including the `caddy` group). Run these commands from the repository root.
+Before starting the service, set `GP_CLOUD_API_TOKEN`, a separate
+`GP_CLOUD_ADMIN_PASSWORD` and `GP_CLOUD_ALLOWED_REPOS=owner/repository`.
+Generate each secret separately with `openssl rand -hex 32`.
 
 ```sh
 sudo ./scripts/gp-cloud-install
@@ -107,10 +115,11 @@ Then open `http://127.0.0.1:8787/ui`.
 ## Optional wildcard HTTPS
 
 Public mode uses a DNS-01 wildcard certificate managed and renewed by Caddy.
-Build Caddy with the bundled GoDaddy v3 provider or Cloudflare module:
+Install Go and [xcaddy](docs/HOSTING.md#wildcard-dns-and-https), then build
+Caddy with both the bundled GoDaddy v3 and Cloudflare modules.
 
 ```sh
-sudo ./scripts/gp-cloud-build-caddy
+sudo XCADDY="$(command -v xcaddy)" ./scripts/gp-cloud-build-caddy
 ```
 
 Configure wildcard DNS (`*.preview.example.com`) and set these values in
@@ -136,12 +145,13 @@ GP_CLOUD_DNS_CREDENTIAL=<GoDaddy PAT>
 Then rerun:
 
 ```sh
+sudo systemctl restart gp-cloud.service
 sudo ./scripts/gp-cloud-install --enable-public-edge
 sudo systemctl is-active caddy
 ```
 
-The installer starts Caddy when it is stopped and reloads it when it is
-already running, so the new public-edge configuration is applied immediately.
+The installer takes over the Caddy service. It starts a stopped service,
+reloads one running the validated binary, or restarts it to switch binaries.
 
 To stop a GP Cloud-managed public edge without deleting its retained
 configuration and backups, run
@@ -205,7 +215,7 @@ host-root/Docker-daemon access remains trusted.
 
 ## Development
 
-Run the complete local quality contract with:
+Run the [local checks](CONTRIBUTING.md) from a Linux checkout.
 
 ```sh
 ./scripts/check
@@ -215,4 +225,9 @@ It runs unit/integration tests, compilation, Ruff lint/format, shell syntax and
 ShellCheck, Prometheus validation when available, Caddy formatting, and Git
 whitespace checks. CI pins Python 3.11 and installs Caddy, Prometheus tools,
 ShellCheck, and pinned Ruff before running the same entrypoint with
-least-privilege workflow permissions.
+read-only repository permissions.
+
+CI also [tests an installed server](docs/TESTING.md). It requests real HTTPS
+pages before and after a failed deployment, a successful replacement, a
+service restart and a stop. It uses a test certificate. Public DNS, certificate
+issuance and GitHub delivery need separate checks on your own host.

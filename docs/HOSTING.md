@@ -8,7 +8,7 @@ tenant workloads with untrusted preview builds.
 ## Local-only installation
 
 ```sh
-git clone <your-fork-url> gp-cloud-preview
+git clone https://github.com/gaureshpai/gp-cloud-preview.git gp-cloud-preview
 cd gp-cloud-preview
 sudo ./scripts/gp-cloud-install
 sudoedit /opt/gp-cloud/config/gp-cloud.env
@@ -50,10 +50,13 @@ Create an A/AAAA wildcard record such as:
 *.preview.example.com -> public VM address
 ```
 
-Build Caddy with the bundled GoDaddy v3 provider or Cloudflare module:
+Install the distribution Caddy package for its service and group. To add both
+DNS providers, install Go with toolchain auto-selection enabled (the bundled
+module requires Go 1.25.1 or newer). Build from the repository root.
 
 ```sh
-sudo ./scripts/gp-cloud-build-caddy
+go install github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.4
+sudo XCADDY="$(go env GOPATH)/bin/xcaddy" ./scripts/gp-cloud-build-caddy
 ```
 
 For GoDaddy, create a Personal Access Token with `domains.dns:update` scope.
@@ -80,17 +83,18 @@ GP_CLOUD_DNS_CREDENTIAL=<GoDaddy PAT>
 Rerun the explicit public installer path:
 
 ```sh
+sudo systemctl restart gp-cloud.service
 sudo ./scripts/gp-cloud-install --enable-public-edge
 sudo systemctl is-active caddy
 sudo journalctl -u caddy -n 100 --no-pager
 ```
 
-Caddy is started when it is stopped, or reloaded when it is already running, so
-the explicit installer command applies the new configuration immediately. Caddy
-obtains and renews one DNS-01 wildcard certificate. Port 80 redirects to
-HTTPS; port 443 serves the separated webhook, action, dashboard, and preview
-host policies. Keep 8787, 9091, and dynamic Docker host ports firewalled to
-loopback.
+The installer backs up the existing Caddyfile and sets the service to use the
+binary it validated. A binary change requires a restart and may briefly
+interrupt traffic. Otherwise the installer reloads an active service or starts
+a stopped one. Caddy requests a wildcard certificate using DNS-01 and handles
+renewals. Port 80 redirects to HTTPS on 443. Keep 8787 and 9091 on loopback.
+Caddy connects to each container's private IP without a published host port.
 
 To stop the GP Cloud edge explicitly:
 

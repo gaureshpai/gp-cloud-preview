@@ -6,8 +6,11 @@ root=/opt/gp-cloud
 ./scripts/gp-cloud-install
 token=$(openssl rand -hex 32)
 echo "::add-mask::$token"
+secret=$(openssl rand -hex 32)
+echo "::add-mask::$secret"
 cat >> "$root/config/gp-cloud.env" <<EOF
 GP_CLOUD_API_TOKEN=$token
+GP_CLOUD_GITHUB_WEBHOOK_SECRET=$secret
 GP_CLOUD_ALLOWED_REPOS=example/smoke
 GP_CLOUD_HEALTH_TIMEOUT_SECONDS=6
 GP_CLOUD_STARTUP_TIMEOUT_SECONDS=6
@@ -96,6 +99,7 @@ url=$(request "/$id" | jq -er .preview_url)
 host=${url#https://}
 [[ $(preview -f) == 'gp-cloud smoke one' ]]
 deploy "$bad" FAILED
+request "/$id/logs" | jq -e '.logs | contains("health check failed")'
 removed "$slug"
 request "/$old" | jq -e '.current and .state == "RUNNING"'
 [[ $(preview -f) == 'gp-cloud smoke one' ]]
@@ -107,6 +111,32 @@ restart_control
 request "/$id" | jq -e --arg url "$url" '.current and .preview_url == $url'
 [[ $(preview -f) == 'gp-cloud smoke two' ]]
 request "/$id/stop" --json '{}' >/dev/null
+wait_for "$id" STOPPED
+removed "$slug"
+[[ $(preview -o /dev/null -w '%{http_code}') == 404 ]]
+# Inline head data keeps the signed event test independent of GitHub's API.
+webhook() {
+  local digest
+  digest=$(printf '%s' "$2" | openssl dgst -sha256 -hmac "$secret" -binary | od -An -v -tx1 | tr -d ' \n')
+  curl -sS --resolve webhook.preview.example.com:443:127.0.0.1 \
+    -H "X-GitHub-Event: $1" -H "X-GitHub-Delivery: test-$1" \
+    -H "X-Hub-Signature-256: sha256=$digest" --json "$2" \
+    https://webhook.preview.example.com/webhooks/github "${@:3}"
+}
+comment=$(jq -cn --arg sha "$first" '{
+  repository:{full_name:"example/smoke"}, action:"created",
+  comment:{body:"/deploy",author_association:"OWNER"},
+  issue:{number:7,pull_request:{head:{sha:$sha}}}
+}')
+result=$(webhook issue_comment "$comment" -f)
+id=$(jq -er .id <<<"$result")
+slug=$(jq -er .runtime_slug <<<"$result")
+[[ $(webhook issue_comment "$comment" -o /dev/null -w '%{http_code}') == 409 ]]
+wait_for "$id" RUNNING
+url=$(request "/$id" | jq -er .preview_url)
+host=${url#https://}
+[[ $(preview -f) == 'gp-cloud smoke one' ]]
+webhook pull_request '{"repository":{"full_name":"example/smoke"},"action":"closed","pull_request":{"number":7}}' -f
 wait_for "$id" STOPPED
 removed "$slug"
 [[ $(preview -o /dev/null -w '%{http_code}') == 404 ]]

@@ -46,7 +46,7 @@ https://*.{$GP_CLOUD_PREVIEW_DOMAIN} {
 		respond 404
 	}
 
-	# Files contain only trusted host matchers and loopback upstream ports.
+	# Files contain only trusted host matchers and private container upstreams.
 	import {$GP_CLOUD_CADDY_ROUTES_DIR:/opt/gp-cloud/config/caddy/routes}/*.caddy
 	respond 404
 }
