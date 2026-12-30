@@ -6,6 +6,7 @@
 - [Operations runbook](OPERATIONS.md)
 - [Security model and threat boundaries](SECURITY.md)
 - [Optional monitoring](MONITORING.md)
+- [Installed lifecycle test](TESTING.md)
 - [Contributing and validation](../CONTRIBUTING.md)
 - [Configuration and live-file visibility](../config/README.md)
 

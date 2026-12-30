@@ -94,7 +94,7 @@ class ControlContractTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "path"):
                     control.queue_operation("deploy", "dep_1_deadbeef")
 
-    def test_route_files_are_owner_only(self):
+    def test_only_routes_are_group_readable(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             route = root / "config/caddy/routes/preview.caddy"
@@ -103,8 +103,16 @@ class ControlContractTests(unittest.TestCase):
                 patch.object(control, "DATA", root / "data"),
                 patch.object(control, "DEPLOYMENTS", root / "deployments"),
             ):
-                control.atomic_route_text(route.parent, route.name, "route\n")
-            self.assertEqual(route.stat().st_mode & 0o777, 0o600)
+                with patch.object(control.grp, "getgrnam") as group:
+                    group.return_value.gr_gid = os.getgid()
+                    control.atomic_route_text(route.parent, route.name, "route\n")
+                    group.return_value.gr_gid = os.getgid() + 1
+                    with self.assertRaises(PermissionError):
+                        control.atomic_route_text(route.parent, route.name, "changed\n")
+                    self.assertEqual(route.read_text(), "route\n")
+            control.atomic_text(root, "private", "secret")
+            self.assertEqual((root / "private").stat().st_mode & 0o777, 0o600)
+            self.assertEqual(route.stat().st_mode & 0o777, 0o640)
 
     def test_github_api_json_rejects_untrusted_hosts(self):
         with self.assertRaises(ValueError):
@@ -325,26 +333,34 @@ fi
 """,
                 encoding="utf-8",
             )
-            git_stub = bin_dir / "git"
-            git_stub.write_text(
-                """#!/usr/bin/env bash
-value=${!#}
-value=${value%\\^\\{commit\\}}
-[[ "$value" =~ ^[0-9a-fA-F]{40}$ ]] && printf '%s\\n' "$value"
-""",
-                encoding="utf-8",
-            )
             curl_stub = bin_dir / "curl"
             curl_stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
-            for stub in (docker_stub, git_stub, curl_stub):
+            for stub in (docker_stub, curl_stub):
                 stub.chmod(0o755)
 
             processes = []
             slugs = ("candidate-11111111", "candidate-22222222")
-            for index, slug in enumerate(slugs, start=1):
+            for slug in slugs:
                 source = test_root / "deployments" / slug / "source"
                 source.mkdir(parents=True)
                 (source / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
+                git = ["git", "-C", str(source)]
+                subprocess.run([*git, "init", "-q"], check=True)
+                subprocess.run([*git, "add", "Dockerfile"], check=True)
+                subprocess.run(
+                    [
+                        *git,
+                        "-c",
+                        "user.name=Test",
+                        "-c",
+                        "user.email=test@example.org",
+                        "commit",
+                        "-qm",
+                        "fixture",
+                    ],
+                    check=True,
+                )
+                sha = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
                 processes.append(
                     subprocess.Popen(
                         [
@@ -353,7 +369,7 @@ value=${value%\\^\\{commit\\}}
                             "--source",
                             str(source),
                             "--sha",
-                            str(index) * 40,
+                            sha,
                             "--slug",
                             slug,
                             "--port",

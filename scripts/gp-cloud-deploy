@@ -86,7 +86,7 @@ trap cleanup_on_error EXIT
 
 echo "[$(date -Is)] deployment=$SLUG sha=$SHA state=BUILDING"
 git -C "$SOURCE" rev-parse --verify "$SHA^{commit}" >/dev/null
-CHECKED_OUT=$(git -C "$SOURCE" rev-parse "$SHA^{commit}")
+CHECKED_OUT=$(git -C "$SOURCE" rev-parse HEAD)
 [[ "${CHECKED_OUT,,}" == "${SHA,,}" ]] || { echo "source checkout does not resolve to requested SHA"; exit 1; }
 
 docker rm -fv "$CONTAINER" >/dev/null 2>&1 || true

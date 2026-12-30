@@ -10,6 +10,7 @@ dashboard all live in this one source file.
 from __future__ import annotations
 
 import base64
+import grp
 import hashlib
 import hmac
 import ipaddress
@@ -300,7 +301,7 @@ def atomic_json(directory: Path, filename: str, value: dict) -> None:
             os.unlink(name)
 
 
-def atomic_text(directory: Path, filename: str, value: str) -> None:
+def atomic_text(directory: Path, filename: str, value: str, *, route: bool = False) -> None:
     """
     Atomically replace a local text file with the specified content.
 
@@ -308,7 +309,7 @@ def atomic_text(directory: Path, filename: str, value: str) -> None:
         directory (Path): Managed destination directory.
         filename (str): Validated destination filename.
         value (str): Text to write.
-        mode (int): File permission mode for the replacement file.
+        route (bool): Share a generated route with the installed Caddy group.
     """
     safe_name = safe_filename(filename)
     directory.mkdir(parents=True, exist_ok=True)
@@ -317,7 +318,11 @@ def atomic_text(directory: Path, filename: str, value: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(value)
-        os.chmod(name, 0o600)
+            if route:
+                # Never grant access to an unexpected group if setgid was lost.
+                if os.fstat(fd).st_gid != grp.getgrnam("caddy").gr_gid:
+                    raise PermissionError("route directory must inherit the caddy group")
+                os.fchmod(fd, 0o640)
         os.replace(name, destination)
     finally:
         if os.path.exists(name):
@@ -325,8 +330,8 @@ def atomic_text(directory: Path, filename: str, value: str) -> None:
 
 
 def atomic_route_text(directory: Path, filename: str, value: str) -> None:
-    """Replace a routing file atomically with owner-only permissions."""
-    atomic_text(directory, filename, value)
+    """Inherit the setgid route directory group so Caddy can read the replacement."""
+    atomic_text(directory, filename, value, route=True)
 
 
 def state_path(deployment_id: str) -> Path:
@@ -1605,13 +1610,8 @@ def activate_route(state: dict) -> None:
             == 0
         )
         if active:
-            subprocess.run(  # noqa: S603, S607
-                ["caddy", "validate", "--config", "/etc/caddy/Caddyfile"],  # noqa: S607
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
+            # Caddy validates the reload with its own EnvironmentFile and keeps
+            # serving the previous configuration on rejection.
             subprocess.run(  # noqa: S603, S607
                 ["systemctl", "reload", "caddy"],  # noqa: S607
                 check=True,

@@ -1,3 +1,4 @@
 FROM busybox:1.36
 EXPOSE 2222
-CMD ["sh", "-c", "echo intentional fixture failure >&2; exit 1"]
+RUN mkdir /empty
+CMD ["httpd", "-f", "-p", "2222", "-h", "/empty"]

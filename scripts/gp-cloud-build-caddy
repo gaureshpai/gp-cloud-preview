@@ -24,7 +24,7 @@ command -v "$XCADDY" >/dev/null || {
   --with github.com/caddy-dns/cloudflare \
   --with "github.com/gaureshpai/gp-cloud-preview/caddy/godaddyv3=$SOURCE_ROOT/caddy/godaddyv3"
 
-"$BUILD_ROOT/caddy" list-modules | grep -qx 'dns.providers.cloudflare'
-"$BUILD_ROOT/caddy" list-modules | grep -qx 'dns.providers.godaddy'
+"$BUILD_ROOT/caddy" list-modules | grep -Fx 'dns.providers.cloudflare' >/dev/null
+"$BUILD_ROOT/caddy" list-modules | grep -Fx 'dns.providers.godaddy' >/dev/null
 install -m 0755 "$BUILD_ROOT/caddy" "$OUTPUT"
 echo "Installed Caddy $CADDY_VERSION with Cloudflare and GoDaddy v3 DNS providers at $OUTPUT"

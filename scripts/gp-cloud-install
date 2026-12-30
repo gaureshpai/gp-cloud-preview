@@ -110,7 +110,9 @@ if [[ "$ENABLE_PUBLIC_EDGE" == "1" ]]; then
     godaddy) DNS_MODULE=dns.providers.godaddy ;;
     *) echo "unsupported GP_CLOUD_DNS_PROVIDER: $GP_CLOUD_DNS_PROVIDER" >&2; exit 1 ;;
   esac
-  caddy list-modules | grep -qx "$DNS_MODULE" || {
+  caddy_bin=$(command -v caddy)
+  [[ "$caddy_bin" =~ ^/[a-zA-Z0-9_./-]+$ ]] || { echo "unsupported Caddy binary path" >&2; exit 1; }
+  caddy list-modules | grep -Fx "$DNS_MODULE" >/dev/null || {
     echo "Caddy requires the $DNS_MODULE module for wildcard DNS-01" >&2
     exit 1
   }
@@ -122,7 +124,7 @@ if [[ "$ENABLE_PUBLIC_EDGE" == "1" ]]; then
   fi
   install -o root -g caddy -m 0640 "$SOURCE_ROOT/caddy/Caddyfile" /etc/caddy/Caddyfile
   mkdir -p /etc/systemd/system/caddy.service.d
-  install -m 0644 "$SOURCE_ROOT/caddy/gp-cloud-env.conf" /etc/systemd/system/caddy.service.d/gp-cloud-env.conf
+
   chown root:caddy "$CONFIG_ROOT/caddy.env"
   chmod 0640 "$CONFIG_ROOT/caddy.env"
   if ! caddy validate --config /etc/caddy/Caddyfile; then
@@ -134,17 +136,24 @@ if [[ "$ENABLE_PUBLIC_EDGE" == "1" ]]; then
     echo "installed Caddyfile failed validation; previous configuration restored" >&2
     exit 1
   fi
-  install -o root -g root -m 0644 /dev/null /etc/caddy/.gp-cloud-preview-managed
+  # Use the binary we validated, even when the package unit names /usr/bin/caddy.
+  sed "s|@CADDY@|$caddy_bin|g" "$SOURCE_ROOT/caddy/gp-cloud-env.conf" > /etc/systemd/system/caddy.service.d/gp-cloud-env.conf
   # The drop-in is installed after the initial daemon-reload above. Reload the
   # unit definitions, then apply the new Caddyfile immediately: enable alone
   # does not start a stopped service or refresh a running one.
   systemctl daemon-reload
   systemctl enable caddy.service
   if systemctl is-active --quiet caddy.service; then
-    systemctl reload caddy.service
+    pid=$(systemctl show -p MainPID --value caddy.service)
+    if [[ "/proc/$pid/exe" -ef "$caddy_bin" ]]; then
+      systemctl reload caddy.service
+    else
+      systemctl restart caddy.service
+    fi
   else
     systemctl start caddy.service
   fi
+  install -o root -g root -m 0644 /dev/null /etc/caddy/.gp-cloud-preview-managed
 elif [[ "$DISABLE_PUBLIC_EDGE" == "1" ]]; then
   [[ -f /etc/caddy/.gp-cloud-preview-managed ]] || {
     echo "refusing to disable a Caddy service not marked as GP Cloud-managed" >&2

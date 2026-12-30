@@ -1,12 +1,13 @@
 # Local no-VM quickstart
 
 This is the safest way to evaluate GP Cloud Preview on a Linux machine. It
-requires systemd, root/sudo, Docker Engine, Git, curl, and Python 3.11+
-(native Debian 12 and Ubuntu 24.04 are supported). macOS/Windows need a Linux
-VM or WSL2 environment with systemd and Docker.
+requires systemd, root/sudo, Docker Engine with Buildx, Git, curl, and Python 3.11+
+on Debian 12 or Ubuntu 24.04. Use a Linux VM on macOS or Windows. Run the
+Docker daemon inside that VM so the worker can reach private container IPs.
 
-Caddy is required only for the optional public HTTPS edge described in
-[HOSTING.md](HOSTING.md).
+Install the Caddy package first. The installer checks for the binary and
+uses the `caddy` group for route permissions. Only [public HTTPS](HOSTING.md)
+needs the custom DNS modules. The package itself may start its default site.
 
 ## Install and configure
 
@@ -49,7 +50,7 @@ port (2222 by default) and return HTTP 200 at the health path.
 
 ```sh
 export GP_CLOUD_LOCAL_TOKEN='<api-token>'
-curl -X POST http://127.0.0.1:8787/v1/deployments \
+curl --fail-with-body -X POST http://127.0.0.1:8787/v1/deployments \
   -H "Authorization: Bearer $GP_CLOUD_LOCAL_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{
@@ -61,7 +62,8 @@ curl -X POST http://127.0.0.1:8787/v1/deployments \
   }'
 ```
 
-Poll the returned ID:
+Replace `<id>` with the response's `id` field. Poll until `RUNNING` or
+`FAILED`. A `202` response only means the job was queued.
 
 ```sh
 curl -H "Authorization: Bearer $GP_CLOUD_LOCAL_TOKEN" \
@@ -82,6 +84,9 @@ Stop requests return before serialized cleanup finishes. Poll until `STOPPED`:
 ```sh
 curl -X POST -H "Authorization: Bearer $GP_CLOUD_LOCAL_TOKEN" \
   http://127.0.0.1:8787/v1/deployments/<id>/stop
+curl -H "Authorization: Bearer $GP_CLOUD_LOCAL_TOKEN" \
+  http://127.0.0.1:8787/v1/deployments/<id>
+# Once the response shows STOPPED
 sudo systemctl restart gp-cloud.service
 docker ps --filter name=gp-cloud-
 ```
